@@ -19,6 +19,56 @@
 
 ---
 
+## 1.1 Exercise 7.1 — Đọc metrics của agent (develop)
+
+Chạy agent v2 (`AGENT_VERSION=v2 PORT=8002 python app.py`), gửi 1 câu hỏi rồi đọc `/metrics`:
+
+```text
+$ curl -s -X POST http://localhost:8002/ask -H "Content-Type: application/json" \
+    -d '{"question": "Prometheus thu thập metrics như thế nào?"}'
+{"answer":"Prometheus pull metrics bằng cách scrape endpoint /metrics theo chu kỳ. ...","model":"mock-llm-small","agent_version":"v2","usage":{"input_tokens":91,"output_tokens":55,"cost_usd":4.665e-05},"llm_latency_ms":151.6,"request_id":"bbfb291c1a08"}
+
+$ curl -s http://localhost:8002/metrics | grep -v "^#"   (trích)
+http_requests_total{method="POST",route="/ask",status="200"} 1.0
+agent_in_flight_requests 0.0
+llm_request_duration_seconds_bucket{le="0.1",model="mock-llm-small"} 0.0
+llm_request_duration_seconds_bucket{le="0.2",model="mock-llm-small"} 1.0
+llm_request_duration_seconds_count{model="mock-llm-small"} 1.0
+llm_request_duration_seconds_sum{model="mock-llm-small"} 0.15158477802742332
+llm_tokens_total{model="mock-llm-small",type="input"} 91.0
+llm_tokens_total{model="mock-llm-small",type="output"} 55.0
+llm_cost_usd_total{model="mock-llm-small"} 4.6649999999999996e-05
+agent_question_length_chars_bucket{le="+Inf"} 1.0
+agent_question_length_chars_count 1.0
+agent_question_length_chars_sum 40.0
+agent_info{model="mock-llm-small",version="v2"} 1.0
+```
+
+**1. Ví dụ cho mỗi loại metric:**
+
+| Loại | Ví dụ trong output | Đặc điểm |
+|---|---|---|
+| **Counter** | `http_requests_total{method="POST",route="/ask",status="200"} 1.0`, `llm_tokens_total{...,type="input"} 91.0` | Chỉ tăng (reset về 0 khi process restart), tên kết thúc bằng `_total`. Đọc bằng `rate()` để ra req/s, tokens/s |
+| **Gauge** | `agent_in_flight_requests 0.0`, `agent_info{model="mock-llm-small",version="v2"} 1.0` | Lên xuống tuỳ thời điểm: số request đang xử lý (saturation); `agent_info` là gauge hằng = 1 để mang label phiên bản |
+| **Histogram** | `llm_request_duration_seconds_bucket{le="0.2",...} 1.0` + `_count` + `_sum` | Đếm số quan sát rơi vào từng bucket `le` (luỹ kế); `_sum / _count` ra trung bình, `histogram_quantile(0.95, ...)` ra p95. Ở đây LLM mất 0.152 s nên nằm ở bucket `le="0.2"`, chưa vào `le="0.1"` |
+
+**2. Nếu dùng `request.url.path` thay cho `route.path` làm label `route`:** mỗi URL khác nhau tạo một time series mới cho **mỗi tổ hợp** `method × route × status` (và nhân thêm ~13 series cho histogram latency). Bot quét gọi hàng nghìn URL lạ (`/wp-admin`, `/.env`, `/a1b2c3`…), mỗi URL trả 404, sẽ sinh ra hàng nghìn → hàng chục nghìn series chỉ dùng một lần. Đây là **cardinality bùng nổ**: Prometheus giữ mỗi series trong RAM và index, nên tốn bộ nhớ, query chậm, có thể OOM; dashboard và alert cũng bị nhiễu. Hơn nữa, bất kỳ ai ngoài internet cũng điều khiển được số series, tức là có thể tấn công từ chối dịch vụ vào hệ thống giám sát. Dùng route **template** (`/ask`, và gom mọi URL không khớp vào `unmatched`) giữ số giá trị label cố định và nhỏ.
+
+**Nhiệm vụ — metric `agent_question_length_chars`:** đã thêm vào [develop/app.py](06-lab-complete/benchmark-observability/develop/app.py):
+
+```python
+QUESTION_LENGTH = Histogram(
+    "agent_question_length_chars", "Độ dài câu hỏi (ký tự)",
+    buckets=(20, 50, 100, 200, 500, 1000, 2000),
+)
+# trong ask(), trước khi gọi LLM:
+QUESTION_LENGTH.observe(len(body.question))
+```
+
+Output ở trên cho thấy metric hoạt động: câu hỏi 40 ký tự → `_count 1.0`, `_sum 40.0`. Dùng Histogram (bucket cố định) chứ không dùng label `length=<số>`, vì độ dài có vô số giá trị, làm label sẽ gây đúng vấn đề cardinality nêu ở câu 2.
+
+---
+
 ## 2. Benchmark hiệu năng (develop, `load_test.py`)
 
 ### 2.1 Concurrency vs latency (agent v2)
