@@ -3,8 +3,8 @@
 > Mọi con số dưới đây lấy từ file trong `reports/` (load test, eval), `benchmark-results/` (Locust CSV),
 > truy vấn Prometheus API và ảnh trong `screenshots/`. Không có số ước lượng.
 
-**Họ tên:** Nguyen Anh Duong — 2A202604087
-**Ngày chạy:** 2026-11-26 (giờ Việt Nam, GMT+7)
+**Họ tên:** Nguyễn Ánh Dương — 2A202604087
+**Ngày chạy:** 2026-11-26 
 **Môi trường:** Laptop Windows 11, AMD Ryzen 5 5625U, 15.4 GB RAM; Docker Desktop (WSL2 backend) cấp 12 CPU / 7.4 GiB. Agent develop chạy trong container `python:3.11-slim`; công cụ đo (`load_test.py`, `run_eval.py`) chạy bằng `docker exec` ngay trong container agent, gọi `http://localhost:8001` / `http://localhost:8002`.
 
 ---
