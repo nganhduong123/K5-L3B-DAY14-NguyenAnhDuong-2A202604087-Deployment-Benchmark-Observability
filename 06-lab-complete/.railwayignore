@@ -1,0 +1,5 @@
+# Files not uploaded by `railway up` (keep ASCII-only, LF line endings).
+# Part 7 is not part of the deployed agent; its nested .dockerignore has CRLF
+# line endings, which Railway's builder rejects ("exclude-patterns ... non-printable").
+benchmark-observability/
+check_production_ready.py
